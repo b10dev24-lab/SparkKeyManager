@@ -1,59 +1,65 @@
-import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import Header from "@/components/Header";
 import AdminPanel from "@/components/AdminPanel";
 import { useLocation } from "wouter";
+import { useAuth } from "@/lib/auth";
 
 export default function Admin() {
   const [, setLocation] = useLocation();
-  const [mockData] = useState({
-    users: [
-      { id: "1", username: "johndoe", coins: 125, role: "user" },
-      { id: "2", username: "janedoe", coins: 250, role: "support" },
-      { id: "3", username: "admin", coins: 500, role: "admin" },
-    ],
-    keys: [
-      {
-        id: "1",
-        key: "SPARK-24H-ABC123",
-        type: "24h",
-        username: "johndoe",
-        isActive: true,
-        expiresAt: new Date(Date.now() + 12 * 60 * 60 * 1000).toISOString(),
-      },
-      {
-        id: "2",
-        key: "SPARK-LT-DEF456",
-        type: "lifetime",
-        username: "janedoe",
-        isActive: true,
-        expiresAt: null,
-      },
-    ],
-    tickets: [
-      {
-        id: "1",
-        subject: "Unable to activate key",
-        username: "johndoe",
-        category: "technical",
-        priority: "high",
-        status: "in-progress",
-      },
-      {
-        id: "2",
-        subject: "Question about coins",
-        username: "janedoe",
-        category: "billing",
-        priority: "medium",
-        status: "open",
-      },
-    ],
+  const { user, logout } = useAuth();
+
+  const { data: users = [] } = useQuery({
+    queryKey: ["/api/admin/users"],
+    enabled: !!user && (user.role === "admin" || user.role === "support"),
+  });
+
+  const { data: keys = [] } = useQuery({
+    queryKey: ["/api/admin/keys"],
+    enabled: !!user && (user.role === "admin" || user.role === "support"),
+  });
+
+  const { data: tickets = [] } = useQuery({
+    queryKey: ["/api/admin/tickets"],
+    enabled: !!user && (user.role === "admin" || user.role === "support"),
+  });
+
+  if (!user || (user.role !== "admin" && user.role !== "support")) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="text-center space-y-4">
+          <h1 className="text-2xl font-bold">Access Denied</h1>
+          <p className="text-muted-foreground">You don't have permission to access this page</p>
+        </div>
+      </div>
+    );
+  }
+
+  const usersWithKeys = users.map((user: any) => ({
+    ...user,
+    keyCount: keys.filter((k: any) => k.userId === user.id).length,
+  }));
+
+  const keysWithUsernames = keys.map((key: any) => {
+    const keyUser = users.find((u: any) => u.id === key.userId);
+    return {
+      ...key,
+      username: keyUser?.username || "Unknown",
+    };
+  });
+
+  const ticketsWithUsernames = tickets.map((ticket: any) => {
+    const ticketUser = users.find((u: any) => u.id === ticket.userId);
+    return {
+      ...ticket,
+      username: ticketUser?.username || "Unknown",
+    };
   });
 
   return (
     <div className="min-h-screen bg-muted/30">
       <Header
-        user={{ username: "admin", coins: 500 }}
-        onLogout={() => setLocation("/")}
+        user={{ username: user.username, coins: user.coins }}
+        onLogout={logout}
       />
       <main className="max-w-7xl mx-auto px-4 py-8 space-y-8">
         <div>
@@ -62,9 +68,9 @@ export default function Admin() {
         </div>
 
         <AdminPanel
-          users={mockData.users}
-          keys={mockData.keys}
-          tickets={mockData.tickets}
+          users={usersWithKeys}
+          keys={keysWithUsernames}
+          tickets={ticketsWithUsernames}
         />
       </main>
     </div>

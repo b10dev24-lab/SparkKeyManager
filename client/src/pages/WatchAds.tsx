@@ -1,23 +1,57 @@
-import { useState } from "react";
+import { useState, useCallback } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import Header from "@/components/Header";
 import AdPlayer from "@/components/AdPlayer";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Coins, TrendingUp } from "lucide-react";
 import { useLocation } from "wouter";
+import { useAuth, getAuthHeaders } from "@/lib/auth";
+import { useToast } from "@/hooks/use-toast";
+import { queryClient, apiRequest } from "@/lib/queryClient";
 
 export default function WatchAds() {
   const [, setLocation] = useLocation();
-  const [stats] = useState({
-    coinsEarned: 15,
-    adsWatched: 15,
-    todayEarned: 3,
+  const { user, logout } = useAuth();
+  const { toast } = useToast();
+
+  const { data: stats } = useQuery({
+    queryKey: ["/api/user/stats"],
+    enabled: !!user,
   });
+
+  const completeAdMutation = useMutation({
+    mutationFn: async () => {
+      const response = await fetch("/api/ads/complete", {
+        method: "POST",
+        headers: {
+          ...getAuthHeaders(),
+          "Content-Type": "application/json",
+        },
+      });
+      if (!response.ok) throw new Error("Failed to complete ad");
+      return response.json();
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/user/stats"] });
+      toast({
+        title: "Coin Earned!",
+        description: `+1 coin added to your balance. New balance: ${data.newBalance}`,
+      });
+    },
+  });
+
+  const handleAdComplete = useCallback(() => {
+    completeAdMutation.mutate();
+  }, [completeAdMutation]);
+
+  if (!user) return null;
 
   return (
     <div className="min-h-screen bg-muted/30">
       <Header
-        user={{ username: "johndoe", coins: 125 }}
-        onLogout={() => setLocation("/")}
+        user={{ username: user.username, coins: user.coins }}
+        onLogout={logout}
       />
       <main className="max-w-7xl mx-auto px-4 py-8 space-y-8">
         <div>
@@ -34,7 +68,7 @@ export default function WatchAds() {
               <Coins className="w-4 h-4 text-primary" />
             </CardHeader>
             <CardContent>
-              <div className="text-3xl font-bold">{stats.coinsEarned}</div>
+              <div className="text-3xl font-bold">{stats?.coinsEarned || 0}</div>
               <p className="text-xs text-muted-foreground mt-1">coins</p>
             </CardContent>
           </Card>
@@ -47,7 +81,7 @@ export default function WatchAds() {
               <TrendingUp className="w-4 h-4 text-chart-3" />
             </CardHeader>
             <CardContent>
-              <div className="text-3xl font-bold">{stats.adsWatched}</div>
+              <div className="text-3xl font-bold">{stats?.adsWatched || 0}</div>
               <p className="text-xs text-muted-foreground mt-1">total</p>
             </CardContent>
           </Card>
@@ -55,18 +89,18 @@ export default function WatchAds() {
           <Card className="border-card-border">
             <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-2">
               <CardTitle className="text-sm font-medium text-muted-foreground">
-                Today's Earnings
+                Current Balance
               </CardTitle>
               <Coins className="w-4 h-4 text-chart-4" />
             </CardHeader>
             <CardContent>
-              <div className="text-3xl font-bold">{stats.todayEarned}</div>
+              <div className="text-3xl font-bold">{user.coins}</div>
               <p className="text-xs text-muted-foreground mt-1">coins</p>
             </CardContent>
           </Card>
         </div>
 
-        <AdPlayer onAdComplete={() => console.log("Ad completed!")} />
+        <AdPlayer onAdComplete={handleAdComplete} />
       </main>
     </div>
   );

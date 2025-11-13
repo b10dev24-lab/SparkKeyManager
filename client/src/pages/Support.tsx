@@ -1,36 +1,60 @@
-import { useState } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import Header from "@/components/Header";
 import SupportTickets from "@/components/SupportTickets";
 import { useLocation } from "wouter";
+import { useAuth, getAuthHeaders } from "@/lib/auth";
+import { useToast } from "@/hooks/use-toast";
+import { queryClient } from "@/lib/queryClient";
 
 export default function Support() {
   const [, setLocation] = useLocation();
-  const [tickets] = useState([
-    {
-      id: "1",
-      subject: "Unable to activate key",
-      category: "technical",
-      priority: "high" as const,
-      status: "in-progress" as const,
-      createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
-      messages: 3,
+  const { user, logout } = useAuth();
+  const { toast } = useToast();
+
+  const { data: tickets = [] } = useQuery({
+    queryKey: ["/api/tickets"],
+    enabled: !!user,
+  });
+
+  const createTicketMutation = useMutation({
+    mutationFn: async (ticketData: any) => {
+      const response = await fetch("/api/tickets", {
+        method: "POST",
+        headers: {
+          ...getAuthHeaders(),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(ticketData),
+      });
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.error || "Failed to create ticket");
+      }
+      return response.json();
     },
-    {
-      id: "2",
-      subject: "Question about coin rewards",
-      category: "billing",
-      priority: "medium" as const,
-      status: "open" as const,
-      createdAt: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
-      messages: 1,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/tickets"] });
+      toast({
+        title: "Ticket Created",
+        description: "Your support ticket has been submitted successfully",
+      });
     },
-  ]);
+    onError: (error: Error) => {
+      toast({
+        title: "Error",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
+
+  if (!user) return null;
 
   return (
     <div className="min-h-screen bg-muted/30">
       <Header
-        user={{ username: "johndoe", coins: 125 }}
-        onLogout={() => setLocation("/")}
+        user={{ username: user.username, coins: user.coins }}
+        onLogout={logout}
       />
       <main className="max-w-4xl mx-auto px-4 py-8 space-y-8">
         <div>
@@ -39,8 +63,11 @@ export default function Support() {
         </div>
 
         <SupportTickets
-          tickets={tickets}
-          onCreateTicket={(ticket) => console.log("Created ticket:", ticket)}
+          tickets={tickets.map(ticket => ({
+            ...ticket,
+            messages: 0,
+          }))}
+          onCreateTicket={(ticket) => createTicketMutation.mutate(ticket)}
         />
       </main>
     </div>

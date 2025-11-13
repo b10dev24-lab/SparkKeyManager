@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import Header from "@/components/Header";
 import DashboardStats from "@/components/DashboardStats";
 import UserProfileCard from "@/components/UserProfileCard";
@@ -7,41 +7,39 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { PlayCircle, ShoppingBag, Headphones } from "lucide-react";
 import { useLocation } from "wouter";
+import { useAuth, getAuthHeaders } from "@/lib/auth";
+import { useToast } from "@/hooks/use-toast";
 
 export default function Dashboard() {
   const [, setLocation] = useLocation();
-  const [user] = useState({
-    username: "johndoe",
-    userId: "usr_abc123xyz",
-    hwid: "HWID-1234-5678-90AB-CDEF",
-    badges: ["Premium", "Verified"],
-    coins: 125,
-    role: "user" as const,
+  const { user, logout } = useAuth();
+  const { toast } = useToast();
+
+  const { data: stats } = useQuery({
+    queryKey: ["/api/user/stats"],
+    enabled: !!user,
   });
 
-  const mockKeys = [
-    {
-      id: "1",
-      key: "SPARK-24H-ABC123XYZ",
-      type: "24h" as const,
-      expiresAt: new Date(Date.now() + 12 * 60 * 60 * 1000).toISOString(),
-      isActive: true,
-      activatedAt: new Date(Date.now() - 12 * 60 * 60 * 1000).toISOString(),
-    },
-    {
-      id: "2",
-      key: "SPARK-LT-DEF456UVW",
-      type: "lifetime" as const,
-      isActive: true,
-      activatedAt: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString(),
-    },
-  ];
+  const { data: keys = [] } = useQuery({
+    queryKey: ["/api/keys"],
+    enabled: !!user,
+  });
+
+  const handleCopyKey = (key: string) => {
+    navigator.clipboard.writeText(key);
+    toast({
+      title: "Copied!",
+      description: "Key copied to clipboard",
+    });
+  };
+
+  if (!user) return null;
 
   return (
     <div className="min-h-screen bg-muted/30">
       <Header
         user={{ username: user.username, coins: user.coins }}
-        onLogout={() => setLocation("/")}
+        onLogout={logout}
       />
       <main className="max-w-7xl mx-auto px-4 py-8 space-y-8">
         <div>
@@ -51,23 +49,23 @@ export default function Dashboard() {
 
         <DashboardStats
           coins={user.coins}
-          totalKeys={8}
-          activeKeys={2}
-          coinsEarned={450}
+          totalKeys={stats?.totalKeys || 0}
+          activeKeys={stats?.activeKeys || 0}
+          coinsEarned={stats?.coinsEarned || 0}
         />
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2 space-y-6">
             <UserProfileCard
               username={user.username}
-              userId={user.userId}
-              hwid={user.hwid}
-              badges={user.badges}
-              role={user.role}
+              userId={user.id}
+              hwid={user.hwid || "Not set"}
+              badges={user.badges || []}
+              role={user.role as "user" | "support" | "admin"}
             />
             <KeysList
-              keys={mockKeys}
-              onCopyKey={(key) => console.log("Copied:", key)}
+              keys={keys}
+              onCopyKey={handleCopyKey}
             />
           </div>
 
@@ -104,28 +102,6 @@ export default function Dashboard() {
                   <Headphones className="w-4 h-4 mr-2" />
                   Get Support
                 </Button>
-              </CardContent>
-            </Card>
-
-            <Card className="border-card-border">
-              <CardHeader>
-                <CardTitle className="text-lg">Recent Activity</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-3 text-sm">
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Key activated</span>
-                    <span>2h ago</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">+1 coin earned</span>
-                    <span>5h ago</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Key purchased</span>
-                    <span>1d ago</span>
-                  </div>
-                </div>
               </CardContent>
             </Card>
           </div>

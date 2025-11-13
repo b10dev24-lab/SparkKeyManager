@@ -5,17 +5,20 @@ import HowItWorksSection from "@/components/HowItWorksSection";
 import { Button } from "@/components/ui/button";
 import { Zap } from "lucide-react";
 import { useLocation } from "wouter";
+import { useAuth } from "@/lib/auth";
 
 export default function Home() {
   const [, setLocation] = useLocation();
+  const { user, logout } = useAuth();
 
   return (
     <div className="min-h-screen">
       <Header
-        user={null}
+        user={user ? { username: user.username, coins: user.coins } : null}
         onLogin={() => setLocation("/auth")}
+        onLogout={logout}
       />
-      <HeroSection onGetStarted={() => setLocation("/auth")} />
+      <HeroSection onGetStarted={() => setLocation(user ? "/dashboard" : "/auth")} />
       <FeaturesSection />
       <HowItWorksSection />
       
@@ -31,11 +34,11 @@ export default function Home() {
             size="lg"
             variant="secondary"
             className="text-base px-8 rounded-xl"
-            onClick={() => setLocation("/auth")}
+            onClick={() => setLocation(user ? "/dashboard" : "/auth")}
             data-testid="button-cta-get-started"
           >
             <Zap className="w-4 h-4 mr-2" />
-            Create Free Account
+            {user ? "Go to Dashboard" : "Create Free Account"}
           </Button>
         </div>
       </section>

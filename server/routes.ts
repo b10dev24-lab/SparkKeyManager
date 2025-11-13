@@ -211,11 +211,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       const user = await storage.getUser(userId);
-      if (!user || user.coins < item.price) {
+      if (!user) {
+        return res.status(404).json({ error: "User not found" });
+      }
+
+      if (user.coins < item.price) {
         return res.status(400).json({ error: "Insufficient coins" });
       }
 
-      await storage.updateUserCoins(userId, -item.price);
+      const updatedUser = await storage.updateUserCoins(userId, -item.price);
+      if (!updatedUser || updatedUser.coins < 0) {
+        return res.status(400).json({ error: "Insufficient coins" });
+      }
 
       const keyString = `SPARK-${item.type === "lifetime" ? "LT" : "24H"}-${nanoid(10).toUpperCase()}`;
       const expiresAt = item.type === "24h" 
@@ -252,11 +259,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const userId = req.user!.id;
       const keys = await storage.getKeysByUserId(userId);
       
-      const keysWithStatus = keys.map(k => ({
-        ...k,
-        isActive: k.type === "lifetime" 
-          ? k.isActive 
-          : k.isActive && k.expiresAt && new Date(k.expiresAt) > new Date(),
+      const now = new Date();
+      const keysWithStatus = await Promise.all(keys.map(async (k) => {
+        let isActive = k.isActive;
+        if (k.type === "24h" && k.expiresAt && new Date(k.expiresAt) < now) {
+          if (k.isActive) {
+            await storage.updateKey(k.id, { isActive: false });
+          }
+          isActive = false;
+        }
+        return { ...k, isActive };
       }));
 
       res.json(keysWithStatus);
@@ -274,17 +286,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ error: "Key not found", valid: false });
       }
 
-      if (keyRecord.hwid && keyRecord.hwid !== hwid) {
-        return res.status(403).json({ error: "Hardware ID mismatch", valid: false });
+      if (keyRecord.type === "24h" && keyRecord.expiresAt && new Date(keyRecord.expiresAt) < new Date()) {
+        await storage.updateKey(keyRecord.id, { isActive: false });
+        return res.status(403).json({ error: "Key has expired", valid: false });
       }
 
       if (!keyRecord.isActive) {
         return res.status(403).json({ error: "Key is not active", valid: false });
       }
 
-      if (keyRecord.type === "24h" && keyRecord.expiresAt && new Date(keyRecord.expiresAt) < new Date()) {
-        await storage.updateKey(keyRecord.id, { isActive: false });
-        return res.status(403).json({ error: "Key has expired", valid: false });
+      if (keyRecord.hwid && keyRecord.hwid !== hwid) {
+        return res.status(403).json({ error: "Hardware ID mismatch. Contact support to reassign.", valid: false });
       }
 
       if (!keyRecord.hwid) {
@@ -344,7 +356,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // ============ ADMIN ROUTES ============
   
-  app.get("/api/admin/users", authenticateToken, requireRole("admin", "support"), async (req: AuthRequest, res) => {
+  app.get("/api/admin/users", authenticateToken, requireRole("admin", "support") as any, async (req: AuthRequest, res) => {
     try {
       const users = await storage.getAllUsers();
       const usersWithoutPasswords = users.map(({ password, ...user }) => user);
@@ -354,7 +366,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.get("/api/admin/keys", authenticateToken, requireRole("admin", "support"), async (req: AuthRequest, res) => {
+  app.get("/api/admin/keys", authenticateToken, requireRole("admin", "support") as any, async (req: AuthRequest, res) => {
     try {
       const keys = await storage.getAllKeys();
       res.json(keys);
@@ -363,7 +375,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.get("/api/admin/tickets", authenticateToken, requireRole("admin", "support"), async (req: AuthRequest, res) => {
+  app.get("/api/admin/tickets", authenticateToken, requireRole("admin", "support") as any, async (req: AuthRequest, res) => {
     try {
       const tickets = await storage.getAllTickets();
       res.json(tickets);
@@ -372,7 +384,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/admin/users/:id", authenticateToken, requireRole("admin"), async (req: AuthRequest, res) => {
+  app.patch("/api/admin/users/:id", authenticateToken, requireRole("admin") as any, async (req: AuthRequest, res) => {
     try {
       const { id } = req.params;
       const updates = req.body;
